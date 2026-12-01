@@ -2725,7 +2725,29 @@ export default function AdminScheduleDashboard() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {gridFilterMode === "CLASS" && gridFilterId && (
+                <a
+                  href={`/print/class?id=${gridFilterId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-lg text-xs font-semibold shadow-sm"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak Resmi Kelas (A4)</span>
+                </a>
+              )}
+              {gridFilterMode === "TEACHER" && gridFilterId && (
+                <a
+                  href={`/print/teacher?id=${gridFilterId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-lg text-xs font-semibold shadow-sm"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak Resmi Guru (A4)</span>
+                </a>
+              )}
               <button
                 onClick={() => {
                   const headers = [
@@ -4121,7 +4143,16 @@ export default function AdminScheduleDashboard() {
                         <td className="py-2.5 text-xs text-slate-600">
                           {c.defaultRoom ? `${c.defaultRoom.name} (${c.defaultRoom.code})` : "—"}
                         </td>
-                        <td className="py-2.5 text-right space-x-2">
+                        <td className="py-2.5 text-right space-x-2 whitespace-nowrap">
+                          <a
+                            href={`/print/class?id=${c.id}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-purple-600 hover:text-purple-800 hover:underline text-xs font-semibold inline-flex items-center gap-1"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Cetak</span>
+                          </a>
                           <button
                             onClick={() =>
                               setClassForm({
