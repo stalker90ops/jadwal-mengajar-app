@@ -5395,6 +5395,45 @@ export default function AdminScheduleDashboard() {
                   />
                 </div>
 
+                {dutyForm.category === "TTLE" &&
+                  dutyForm.name.toLowerCase().includes("wali kelas") && (
+                    <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+                      <label className="block text-[11px] font-bold text-amber-900">
+                        Pilih Kelas Perwalian (Otomatis isi Nama Tugas)
+                      </label>
+                      <SearchableSelect
+                        options={classes.map((c) => ({
+                          value: c.id,
+                          label: c.name,
+                          badge: c.grade,
+                          subLabel: c.code,
+                        }))}
+                        value={
+                          classes.find(
+                            (c) =>
+                              `wali kelas ${c.name}`.toLowerCase() ===
+                              dutyForm.name.trim().toLowerCase()
+                          )?.id || ""
+                        }
+                        onChange={(classId) => {
+                          const cls = classes.find((c) => c.id === classId);
+                          if (cls) {
+                            setDutyForm({
+                              ...dutyForm,
+                              name: `Wali Kelas ${cls.name}`,
+                              equivalentHours: 2,
+                            });
+                          }
+                        }}
+                        placeholder="-- Pilih Kelas Perwalian --"
+                        searchPlaceholder="Ketik nama/kode kelas..."
+                      />
+                      <p className="text-[10px] text-amber-800">
+                        Memilih kelas di sini memastikan nama Wali Kelas muncul otomatis saat cetak jadwal kelas.
+                      </p>
+                    </div>
+                  )}
+
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1 flex items-center justify-between">
                     <span>Ekuivalensi Jam (JP) *</span>

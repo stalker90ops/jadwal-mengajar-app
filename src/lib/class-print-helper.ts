@@ -29,6 +29,9 @@ export function getProgramKeahlian(classCodeOrName: string): string {
 function normalizeClassKey(value: string): string {
   return (value || "")
     .toUpperCase()
+    .replace(/\bTITL\b/g, "TKL")
+    .replace(/\bTPL\b/g, "TPFL")
+    .replace(/\bTM\b/g, "TPM")
     .replace(/[^A-Z0-9]/g, "");
 }
 
