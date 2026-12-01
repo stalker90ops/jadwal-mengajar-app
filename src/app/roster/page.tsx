@@ -174,6 +174,17 @@ export default function AdminScheduleDashboard() {
     defaultRoomId: "",
   });
 
+  // Form Pengaturan Akun & Email Admin (untuk OTP Lupa Password)
+  const [adminAccountForm, setAdminAccountForm] = useState<{
+    name: string;
+    email: string;
+    newPassword: string;
+  }>({
+    name: "",
+    email: "",
+    newPassword: "",
+  });
+
   // Hari & Slot Jam
   const [selectedDayForSlot, setSelectedDayForSlot] = useState<string>("");
   const [slotForm, setSlotForm] = useState<{
@@ -1592,7 +1603,42 @@ export default function AdminScheduleDashboard() {
         setActiveTab("print_config");
       }
     }
+    fetch("/api/admin/account")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          setAdminAccountForm({
+            name: data.user.name || "",
+            email: data.user.email || "",
+            newPassword: "",
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  const handleSaveAdminAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyAction(true);
+    try {
+      const res = await fetch("/api/admin/account", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(adminAccountForm),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setAdminAccountForm((prev) => ({ ...prev, newPassword: "" }));
+        showMessage("success", data.message || "Profil & email admin berhasil diperbarui.");
+      } else {
+        showMessage("error", data.error || "Gagal memperbarui akun admin.");
+      }
+    } catch {
+      showMessage("error", "Terjadi kesalahan jaringan saat menyimpan akun admin.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -4735,6 +4781,70 @@ export default function AdminScheduleDashboard() {
               <div className="mt-3 p-3 bg-slate-50 border border-dashed border-slate-300 rounded text-center text-[11px] text-slate-500">
                 Tabel Jadwal Mengajar (Senin s/d Jumat/Sabtu) &amp; Rekapitulasi Beban Kerja otomatis diskalakan rapat agar muat dalam <strong>1 halaman kertas A4</strong>.
               </div>
+            </div>
+
+            {/* Pengaturan Akun & Email Admin (OTP Lupa Password) */}
+            <div className="pt-4 border-t border-slate-200 space-y-3">
+              <div>
+                <h4 className="font-bold text-slate-900 text-sm">
+                  Akun &amp; Email Admin (Penerima OTP Lupa Password)
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Kode OTP reset password akan dikirim ke alamat email yang terdaftar di bawah ini.
+                </p>
+              </div>
+              <form onSubmit={handleSaveAdminAccount} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Nama Admin / Kurikulum *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={adminAccountForm.name}
+                    onChange={(e) =>
+                      setAdminAccountForm({ ...adminAccountForm, name: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Email Terdaftar (Penerima OTP) *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={adminAccountForm.email}
+                    onChange={(e) =>
+                      setAdminAccountForm({ ...adminAccountForm, email: e.target.value })
+                    }
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Password Baru (Opsional, kosongkan jika tidak diubah)
+                  </label>
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={adminAccountForm.newPassword}
+                    onChange={(e) =>
+                      setAdminAccountForm({ ...adminAccountForm, newPassword: e.target.value })
+                    }
+                    placeholder="Minimal 6 karakter"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyAction}
+                  className="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-2.5 px-4 rounded-xl text-xs transition-all"
+                >
+                  {busyAction ? "Menyimpan..." : "Simpan Email & Akun Admin"}
+                </button>
+              </form>
             </div>
           </div>
         </div>
