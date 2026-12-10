@@ -3630,6 +3630,16 @@ export default function AdminScheduleDashboard() {
                   <Printer className="w-3.5 h-3.5" />
                   <span>Cetak Format Resmi</span>
                 </a>
+                <a
+                  href="/print/sk-pembagian-tugas"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg font-bold transition-all shadow-sm"
+                  title="Generator PDF SK Pembagian Tugas Guru (Lampiran 1 & 2)"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Cetak SK Tugas</span>
+                </a>
               </div>
             </div>
             <div className="overflow-x-auto">
@@ -4721,6 +4731,15 @@ export default function AdminScheduleDashboard() {
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Buka Pratinjau A4</span>
+                </a>
+                <a
+                  href="/print/sk-pembagian-tugas"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl text-xs font-bold transition-all"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Generator SK Pembagian Tugas</span>
                 </a>
               </div>
             </form>
