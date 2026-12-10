@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useEffect, useState, useMemo, Suspense } from "react";
+import React, { useEffect, useState, useMemo, useRef, Suspense } from "react";
 import Link from "next/link";
 import {
   Printer,
-  Download,
   ArrowLeft,
   FileSpreadsheet,
   SlidersHorizontal,
@@ -62,10 +61,14 @@ interface AdditionalDuty {
   notes: string | null;
 }
 
+interface SubjectMatrixRow {
+  subjectName: string;
+  classHours: Record<string, number>;
+}
+
 function detectEmploymentStatus(nip: string | null): string {
   const clean = (nip || "").replace(/\D/g, "");
   if (!clean || clean.length < 15) return "Honorer";
-  // NIP PPPK memiliki kode pengangkatan PPPK pada digit ke-9..14 seperti 202221, 202321, 202421, 202521
   const sub = clean.slice(8, 14);
   if (sub.endsWith("21")) return "PPPK";
   return "PNS";
@@ -88,8 +91,11 @@ function SkPembagianTugasContent() {
   const [lampiranMode, setLampiranMode] = useState<"LAMPIRAN_1" | "LAMPIRAN_2">("LAMPIRAN_1");
   const [hourSource, setHourSource] = useState<"SCHEDULES" | "ASSIGNMENTS">("SCHEDULES");
   const [showSettings, setShowSettings] = useState(false);
+  const [autoZoom, setAutoZoom] = useState<number>(1);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
 
-  // Konfigurasi SK & Pejabat Penandatangan (dapat diedit sebelum cetak PDF)
+  // Konfigurasi SK & Pejabat Penandatangan
   const [skConfig, setSkConfig] = useState({
     lampiranLabel: "Lampiran 1 : SK Kepala UPT SMKN 2 Parepare",
     lampiran2Label: "Lampiran 2 : SK Kepala UPT SMKN 2 Parepare",
@@ -133,33 +139,47 @@ function SkPembagianTugasContent() {
     return { gradeX, gradeXI, gradeXII, all: [...gradeX, ...gradeXI, ...gradeXII] };
   }, [classes]);
 
-  // Hitung baris matriks Lampiran 1 untuk setiap guru
+  // Hitung baris matriks Lampiran 1 per guru -> per mapel (tiap mapel punya baris sendiri)
   const teacherMatrixRows = useMemo(() => {
     return teachers.map((t, index) => {
-      const classHours: Record<string, number> = {};
-      const subjectSet = new Set<string>();
+      const subjectMap = new Map<string, SubjectMatrixRow>();
       let teachingHours = 0;
 
       if (hourSource === "SCHEDULES") {
         const tScheds = schedules.filter((s) => s.teacherId === t.id);
         for (const s of tScheds) {
-          if (s.subject?.name) subjectSet.add(s.subject.name);
+          const subKey = s.subjectId || s.subject?.name || "MAPEL";
+          const subName = s.subject?.name || "Mata Pelajaran";
+          if (!subjectMap.has(subKey)) {
+            subjectMap.set(subKey, { subjectName: subName, classHours: {} });
+          }
           if (s.classGroupId) {
-            classHours[s.classGroupId] = (classHours[s.classGroupId] || 0) + 1;
+            const entry = subjectMap.get(subKey)!;
+            entry.classHours[s.classGroupId] = (entry.classHours[s.classGroupId] || 0) + 1;
             teachingHours += 1;
           }
         }
       } else {
         const tAssigns = assignments.filter((a) => a.teacherId === t.id);
         for (const a of tAssigns) {
-          if (a.subject?.name) subjectSet.add(a.subject.name);
+          const subKey = a.subjectId || a.subject?.name || "MAPEL";
+          const subName = a.subject?.name || "Mata Pelajaran";
+          if (!subjectMap.has(subKey)) {
+            subjectMap.set(subKey, { subjectName: subName, classHours: {} });
+          }
           if (a.classGroupId) {
             const jp = Number(a.totalPeriods) || 0;
-            classHours[a.classGroupId] = (classHours[a.classGroupId] || 0) + jp;
+            const entry = subjectMap.get(subKey)!;
+            entry.classHours[a.classGroupId] = (entry.classHours[a.classGroupId] || 0) + jp;
             teachingHours += jp;
           }
         }
       }
+
+      const subjectRows: SubjectMatrixRow[] =
+        subjectMap.size > 0
+          ? Array.from(subjectMap.values())
+          : [{ subjectName: "-", classHours: {} }];
 
       const duties = additionalDuties.filter((d) => d.teacherId === t.id);
       let ttuHours = 0;
@@ -189,8 +209,7 @@ function SkPembagianTugasContent() {
         no: index + 1,
         teacher: t,
         statusPegawai: detectEmploymentStatus(t.nip),
-        subjects: Array.from(subjectSet),
-        classHours,
+        subjectRows,
         teachingHours,
         duties,
         recognizedDutyHours,
@@ -200,6 +219,27 @@ function SkPembagianTugasContent() {
       };
     });
   }, [teachers, schedules, assignments, additionalDuties, hourSource]);
+
+  // Auto-fit horizontal agar kolom TOTAL JAM & KETERANGAN tidak pernah terpotong pada A4 Landscape
+  useEffect(() => {
+    if (loading || lampiranMode !== "LAMPIRAN_1" || !tableRef.current || !sheetRef.current) {
+      setAutoZoom(1);
+      return;
+    }
+    setAutoZoom(1);
+    const timer = setTimeout(() => {
+      if (!tableRef.current || !sheetRef.current) return;
+      const tableWidth = tableRef.current.scrollWidth;
+      const maxLandscapePx = 1075; // ~285mm aman untuk A4 landscape (297mm - margin)
+      if (tableWidth > maxLandscapePx) {
+        const scale = Math.max(0.65, Number((maxLandscapePx / tableWidth).toFixed(3)));
+        setAutoZoom(scale);
+      } else {
+        setAutoZoom(1);
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [loading, lampiranMode, teacherMatrixRows, groupedClasses]);
 
   // Hitung daftar guru yang memiliki tugas tambahan untuk Lampiran 2
   const lampiran2Rows = useMemo(() => {
@@ -234,17 +274,22 @@ function SkPembagianTugasContent() {
         "TOTAL JAM",
         "KETERANGAN",
       ];
-      const rows = teacherMatrixRows.map((r) => [
-        r.no,
-        `${r.teacher.name}\n${r.teacher.nip || "-"}\n${r.statusPegawai}`,
-        r.subjects.map((s) => `- ${s}`).join("\n") || "-",
-        ...groupedClasses.all.map((c) => r.classHours[c.id] || ""),
-        r.teachingHours,
-        r.duties.map((d) => d.name).join("\n") || "-",
-        r.duties.map((d) => d.equivalentHours).join("\n") || "-",
-        r.totalJam,
-        r.keterangan,
-      ]);
+      const rows: (string | number)[][] = [];
+      for (const r of teacherMatrixRows) {
+        r.subjectRows.forEach((sub, sIdx) => {
+          rows.push([
+            sIdx === 0 ? r.no : "",
+            sIdx === 0 ? `${r.teacher.name} / ${r.teacher.nip || "-"} (${r.statusPegawai})` : "",
+            sub.subjectName === "-" ? "-" : `- ${sub.subjectName}`,
+            ...groupedClasses.all.map((c) => sub.classHours[c.id] || ""),
+            sIdx === 0 ? r.teachingHours : "",
+            sIdx === 0 ? r.duties.map((d) => d.name).join("; ") || "-" : "",
+            sIdx === 0 ? r.duties.map((d) => d.equivalentHours).join("; ") || "-" : "",
+            sIdx === 0 ? r.totalJam : "",
+            sIdx === 0 ? r.keterangan : "",
+          ]);
+        });
+      }
       downloadCsvFile("Lampiran_1_Pembagian_Tugas_Guru.csv", headers, rows);
     } else {
       const headers = ["NO.", "NAMA / NIP", "STATUS", "BIDANG TUGAS RUTIN", "BIDANG TUGAS TAMBAHAN", "KET."];
@@ -292,6 +337,9 @@ function SkPembagianTugasContent() {
               </h1>
               <p className="text-[11px] text-slate-400">
                 Otomatis terhubung dengan database Guru, Kelas X/XI/XII, Jam Mengajar &amp; Tugas Tambahan
+                {lampiranMode === "LAMPIRAN_1" && autoZoom < 1
+                  ? ` (Auto-Fit ${Math.round(autoZoom * 100)}%)`
+                  : ""}
               </p>
             </div>
           </div>
@@ -433,11 +481,16 @@ function SkPembagianTugasContent() {
 
       {/* ==================== LEMBAR DOKUMEN CETAK SK ==================== */}
       <div
-        style={{ fontFamily: '"Times New Roman", Times, serif', lineHeight: 1.15 }}
-        className="print-sheet max-w-[297mm] mx-auto bg-white p-5 sm:p-6 rounded-none sm:rounded-xl shadow-xl sm:border border-slate-200 text-black overflow-x-auto"
+        ref={sheetRef}
+        style={{
+          fontFamily: '"Times New Roman", Times, serif',
+          lineHeight: 1.12,
+          zoom: lampiranMode === "LAMPIRAN_1" ? autoZoom : 1,
+        }}
+        className="print-sheet max-w-[297mm] mx-auto bg-white p-4 sm:p-5 rounded-none sm:rounded-xl shadow-xl sm:border border-slate-200 text-black"
       >
         {/* Header Lampiran SK */}
-        <div className="text-[9pt] mb-3 leading-snug">
+        <div className="text-[8.5pt] mb-2.5 leading-snug">
           <div className="font-bold">
             {lampiranMode === "LAMPIRAN_1" ? skConfig.lampiranLabel : skConfig.lampiran2Label}
           </div>
@@ -446,27 +499,30 @@ function SkPembagianTugasContent() {
         </div>
 
         {/* Judul Lampiran */}
-        <div className="text-center font-bold text-[11pt] uppercase mb-3 tracking-wide">
+        <div className="text-center font-bold text-[10.5pt] uppercase mb-2.5 tracking-wide">
           {lampiranMode === "LAMPIRAN_1" ? skConfig.judulLampiran1 : skConfig.judulLampiran2}
         </div>
 
         {lampiranMode === "LAMPIRAN_1" ? (
-          <table className="w-full border-collapse border border-black text-[7pt]">
+          <table
+            ref={tableRef}
+            className="w-full border-collapse border-[1.5px] border-black text-[6.5pt]"
+          >
             <thead>
               <tr className="bg-slate-100 font-bold text-center">
-                <th rowSpan={2} className="border border-black px-1 py-1 w-6">
+                <th rowSpan={2} className="border border-black px-1 py-1 w-5">
                   NO.
                 </th>
-                <th rowSpan={2} className="border border-black px-1.5 py-1 min-w-[130px]">
+                <th rowSpan={2} className="border border-black px-1 py-1 w-[108px]">
                   NAMA GURU / NIP GURU
                 </th>
-                <th rowSpan={2} className="border border-black px-1.5 py-1 min-w-[125px]">
+                <th rowSpan={2} className="border border-black px-1 py-1 w-[108px]">
                   MATA PELAJARAN
                 </th>
                 {groupedClasses.gradeX.length > 0 && (
                   <th
                     colSpan={groupedClasses.gradeX.length}
-                    className="border border-black px-1 py-1 bg-blue-50"
+                    className="border border-black px-0.5 py-1 bg-blue-50"
                   >
                     KELAS X MERDEKA
                   </th>
@@ -474,7 +530,7 @@ function SkPembagianTugasContent() {
                 {groupedClasses.gradeXI.length > 0 && (
                   <th
                     colSpan={groupedClasses.gradeXI.length}
-                    className="border border-black px-1 py-1 bg-emerald-50"
+                    className="border border-black px-0.5 py-1 bg-emerald-50"
                   >
                     KELAS XI MERDEKA
                   </th>
@@ -482,112 +538,164 @@ function SkPembagianTugasContent() {
                 {groupedClasses.gradeXII.length > 0 && (
                   <th
                     colSpan={groupedClasses.gradeXII.length}
-                    className="border border-black px-1 py-1 bg-amber-50"
+                    className="border border-black px-0.5 py-1 bg-amber-50"
                   >
                     KELAS XII MERDEKA
                   </th>
                 )}
-                <th rowSpan={2} className="border border-black px-1 py-1 w-8">
+                <th rowSpan={2} className="border border-black px-0.5 py-1 w-7">
                   JML JAM
                 </th>
-                <th colSpan={2} className="border border-black px-1 py-1">
+                <th colSpan={2} className="border border-black px-0.5 py-1">
                   TUGAS TAMBAHAN
                 </th>
-                <th rowSpan={2} className="border border-black px-1 py-1 w-8">
+                <th rowSpan={2} className="border border-black px-0.5 py-1 w-8">
                   TOTAL JAM
                 </th>
-                <th rowSpan={2} className="border border-black px-1 py-1 min-w-[65px]">
+                <th rowSpan={2} className="border border-black px-0.5 py-1 w-[54px]">
                   KETERANGAN
                 </th>
               </tr>
-              <tr className="bg-slate-50 font-bold text-center text-[6.5pt]">
+              <tr className="bg-slate-50 font-bold text-center text-[6pt]">
                 {groupedClasses.gradeX.map((c) => (
-                  <th key={c.id} className="border border-black px-0.5 py-1 align-bottom">
+                  <th key={c.id} className="border border-black px-[1px] py-1 align-bottom w-[14px]">
                     <div className="vertical-col">{stripGradePrefix(c.name, "X")}</div>
                   </th>
                 ))}
                 {groupedClasses.gradeXI.map((c) => (
-                  <th key={c.id} className="border border-black px-0.5 py-1 align-bottom">
+                  <th key={c.id} className="border border-black px-[1px] py-1 align-bottom w-[14px]">
                     <div className="vertical-col">{stripGradePrefix(c.name, "XI")}</div>
                   </th>
                 ))}
                 {groupedClasses.gradeXII.map((c) => (
-                  <th key={c.id} className="border border-black px-0.5 py-1 align-bottom">
+                  <th key={c.id} className="border border-black px-[1px] py-1 align-bottom w-[14px]">
                     <div className="vertical-col">{stripGradePrefix(c.name, "XII")}</div>
                   </th>
                 ))}
-                <th className="border border-black px-1 py-1 min-w-[90px]">NAMA</th>
-                <th className="border border-black px-1 py-1 w-7">JP</th>
+                <th className="border border-black px-1 py-1 w-[74px]">NAMA</th>
+                <th className="border border-black px-0.5 py-1 w-5">JP</th>
               </tr>
             </thead>
             <tbody>
-              {teacherMatrixRows.map((row) => (
-                <tr key={row.teacher.id} className="break-inside-avoid">
-                  <td className="border border-black px-1 py-1 text-center align-top">
-                    {row.no}
-                  </td>
-                  <td className="border border-black px-1.5 py-1 align-top">
-                    <div className="font-bold leading-tight">{row.teacher.name}</div>
-                    <div className="text-[6.5pt] text-slate-700">{row.teacher.nip || "-"}</div>
-                    <div className="text-[6.5pt] font-semibold">{row.statusPegawai}</div>
-                  </td>
-                  <td className="border border-black px-1.5 py-1 align-top">
-                    {row.subjects.length === 0 ? (
-                      <span className="text-slate-400">-</span>
-                    ) : (
-                      row.subjects.map((sub, i) => (
-                        <div key={i} className="leading-tight">
-                          - {sub}
-                        </div>
-                      ))
-                    )}
-                  </td>
-                  {groupedClasses.all.map((c) => {
-                    const jp = row.classHours[c.id] || 0;
-                    return (
-                      <td
-                        key={c.id}
-                        className={`border border-black px-0.5 py-1 text-center align-middle ${
-                          jp > 0 ? "font-bold bg-slate-50/60" : ""
-                        }`}
-                      >
-                        {jp > 0 ? jp : ""}
+              {teacherMatrixRows.map((row) => {
+                const subCount = row.subjectRows.length;
+                return row.subjectRows.map((sub, subIdx) => {
+                  const isFirstSub = subIdx === 0;
+                  const isLastSub = subIdx === subCount - 1;
+
+                  return (
+                    <tr
+                      key={`${row.teacher.id}-${subIdx}`}
+                      className={`break-inside-avoid ${
+                        isLastSub ? "border-b-[1.5px] border-black" : ""
+                      }`}
+                    >
+                      {isFirstSub && (
+                        <td
+                          rowSpan={subCount}
+                          className="border border-black px-0.5 py-1 text-center align-top"
+                        >
+                          {row.no}
+                        </td>
+                      )}
+                      {isFirstSub && (
+                        <td
+                          rowSpan={subCount}
+                          className="border border-black px-1 py-1 align-top break-words"
+                        >
+                          <div className="font-bold leading-tight">{row.teacher.name}</div>
+                          <div className="text-[6pt] text-slate-700 leading-tight">
+                            {row.teacher.nip || "-"}
+                          </div>
+                          <div className="text-[6pt] font-semibold leading-tight">
+                            {row.statusPegawai}
+                          </div>
+                        </td>
+                      )}
+
+                      {/* Baris per Mata Pelajaran dengan garis pemisah antar mapel */}
+                      <td className="border border-black px-1 py-0.5 align-middle leading-tight">
+                        {sub.subjectName === "-" ? (
+                          <span className="text-slate-400">-</span>
+                        ) : (
+                          <span>- {sub.subjectName}</span>
+                        )}
                       </td>
-                    );
-                  })}
-                  <td className="border border-black px-1 py-1 text-center font-bold align-middle">
-                    {row.teachingHours}
-                  </td>
-                  <td className="border border-black px-1 py-1 align-top">
-                    {row.duties.length === 0 ? (
-                      <div className="text-center">-</div>
-                    ) : (
-                      row.duties.map((d) => (
-                        <div key={d.id} className="leading-tight">
-                          {d.name}
-                        </div>
-                      ))
-                    )}
-                  </td>
-                  <td className="border border-black px-1 py-1 text-center align-top">
-                    {row.duties.length === 0 ? (
-                      <div>-</div>
-                    ) : (
-                      row.duties.map((d) => (
-                        <div key={d.id} className="font-bold leading-tight">
-                          {d.equivalentHours}
-                        </div>
-                      ))
-                    )}
-                  </td>
-                  <td className="border border-black px-1 py-1 text-center font-bold align-middle">
-                    {row.totalJam}
-                  </td>
-                  <td className="border border-black px-1 py-1 text-center align-middle text-[6.5pt]">
-                    {row.keterangan}
-                  </td>
-                </tr>
-              ))}
+
+                      {groupedClasses.all.map((c) => {
+                        const jp = sub.classHours[c.id] || 0;
+                        return (
+                          <td
+                            key={c.id}
+                            className={`border border-black px-[1px] py-0.5 text-center align-middle ${
+                              jp > 0 ? "font-bold bg-slate-50/70" : ""
+                            }`}
+                          >
+                            {jp > 0 ? jp : ""}
+                          </td>
+                        );
+                      })}
+
+                      {isFirstSub && (
+                        <td
+                          rowSpan={subCount}
+                          className="border border-black px-0.5 py-1 text-center font-bold align-middle"
+                        >
+                          {row.teachingHours}
+                        </td>
+                      )}
+                      {isFirstSub && (
+                        <td
+                          rowSpan={subCount}
+                          className="border border-black px-1 py-1 align-top break-words"
+                        >
+                          {row.duties.length === 0 ? (
+                            <div className="text-center">-</div>
+                          ) : (
+                            row.duties.map((d) => (
+                              <div key={d.id} className="leading-tight">
+                                {d.name}
+                              </div>
+                            ))
+                          )}
+                        </td>
+                      )}
+                      {isFirstSub && (
+                        <td
+                          rowSpan={subCount}
+                          className="border border-black px-0.5 py-1 text-center align-top"
+                        >
+                          {row.duties.length === 0 ? (
+                            <div>-</div>
+                          ) : (
+                            row.duties.map((d) => (
+                              <div key={d.id} className="font-bold leading-tight">
+                                {d.equivalentHours}
+                              </div>
+                            ))
+                          )}
+                        </td>
+                      )}
+                      {isFirstSub && (
+                        <td
+                          rowSpan={subCount}
+                          className="border border-black px-0.5 py-1 text-center font-bold align-middle"
+                        >
+                          {row.totalJam}
+                        </td>
+                      )}
+                      {isFirstSub && (
+                        <td
+                          rowSpan={subCount}
+                          className="border border-black px-0.5 py-1 text-center align-middle text-[6pt] leading-tight"
+                        >
+                          {row.keterangan}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                });
+              })}
             </tbody>
           </table>
         ) : (
@@ -667,7 +775,7 @@ function SkPembagianTugasContent() {
           transform: rotate(180deg);
           white-space: nowrap;
           margin: 0 auto;
-          max-height: 75px;
+          max-height: 70px;
         }
         @media print {
           html,
@@ -690,7 +798,7 @@ function SkPembagianTugasContent() {
           }
           @page {
             size: ${lampiranMode === "LAMPIRAN_1" ? "A4 landscape" : "A4 portrait"};
-            margin: 6mm 6mm 8mm 6mm;
+            margin: 5mm 5mm 7mm 5mm;
           }
           * {
             -webkit-print-color-adjust: exact !important;
